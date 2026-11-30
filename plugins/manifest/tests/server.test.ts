@@ -213,6 +213,102 @@ describe("panels and agent", () => {
   });
 });
 
+describe("agent exposure settings", () => {
+  const context = (projectId: string, hostId = "host-dim", hostName = "bb-dim", personal = false) =>
+    makePluginAgentConfigurationContext({
+      project: { id: projectId, kind: personal ? "personal" : "standard" },
+      host: { id: hostId, name: hostName },
+    });
+  const connected = async (settings: Record<string, string> = {}) => {
+    const h = await load(settings);
+    await h.behavior.callRpc("login", { url: base, email: "op@example.com", password: "correct horse battery" });
+    return h;
+  };
+
+  it("keeps unrestricted tools and skills when both lists are empty, including whitespace", async () => {
+    const h = await connected({ agentAllowedProjects: " , ;\n", agentAllowedHosts: " \r\n " });
+    try {
+      for (const ctx of [context("proj_ktqapqg7uu", "host-yura", "bb-yura"), context("personal", "host-dim", "bb-dim", true)]) {
+        const result = await h.behavior.resolveAgentConfiguration(ctx);
+        expect(result.tools.map(t => typeof t === "string" ? t : t.name)).toContain("outreach_create_company");
+        expect(result.skills).toEqual(["manifest-outreach"]);
+      }
+    } finally { await h.lifecycle.dispose(); }
+  });
+
+  it("selects exact project IDs and withholds every contribution elsewhere regardless of focus or title", async () => {
+    withMail = true;
+    withWork = true;
+    const h = await connected({ agentAllowedProjects: " proj_zwty7yudfw \nproj_second; proj_third,proj_fourth" });
+    try {
+      for (const project of ["proj_zwty7yudfw", "proj_second", "proj_third", "proj_fourth"]) {
+        const result = await h.behavior.resolveAgentConfiguration(context(project));
+        expect(result.tools.map(t => typeof t === "string" ? t : t.name)).toContain("outreach_create_company");
+        expect(result.tools.map(t => typeof t === "string" ? t : t.name)).toContain("mail_send");
+        expect(result.tools.map(t => typeof t === "string" ? t : t.name)).toContain("manifest_focus_open");
+        expect(result.skills).toEqual(["manifest-outreach"]);
+      }
+      for (const project of ["proj_pipeax", "proj_ktqapqg7uu", "personal", "proj_zwty7yudfw_extra", "manifest"]) {
+        const ctx = context(project, "host-yura", "bb-yura", project === "personal");
+        ctx.project.name = "proj_zwty7yudfw";
+        ctx.thread.title = "Manifest proj_zwty7yudfw bb-evgeny";
+        const result = await h.behavior.resolveAgentConfiguration({ ...ctx, pluginMetadata: {
+          projectId: "proj_zwty7yudfw", hostId: "host_8wuvbjeyvq", hostName: "bb-evgeny", companyId: "c1", kind: "dashboard",
+        } });
+        expect(result.tools).toEqual([]);
+        expect(result.skills).toEqual([]);
+        expect(result.instructions).toBeFalsy();
+      }
+      // Blocking agent configuration does not disable panel RPCs or the mail poll.
+      expect(await h.behavior.callRpc("status", null)).toMatchObject({ connected: true, canMail: true });
+      await h.behavior.callRpc("tool", { name: "outreach_get_company", args: { id: "c1" } });
+      expect(seen.at(-1)).toMatchObject({ tool: "outreach_get_company", actor: "panel" });
+      await h.behavior.callRpc("mail_refresh", null);
+      expect(seen.at(-1)).toMatchObject({ tool: "mail_changes", actor: "panel" });
+    } finally { await h.lifecycle.dispose(); }
+  });
+
+  it("allows a listed host ID or exact host name in any project and personal threads", async () => {
+    const h = await connected({ agentAllowedHosts: "host_8wuvbjeyvq, bb-ekaterina\nMachine With Spaces" });
+    try {
+      for (const ctx of [
+        context("proj_any", "host_8wuvbjeyvq", "renamed-evgeny"),
+        context("personal", "host_8wuvbjeyvq", "renamed-evgeny", true),
+        context("proj_any", "host-other", "bb-ekaterina"),
+        context("personal", "host-other", "bb-ekaterina", true),
+        context("proj_any", "host-other", "Machine With Spaces"),
+      ]) {
+        const result = await h.behavior.resolveAgentConfiguration(ctx);
+        expect(result.tools.map(t => typeof t === "string" ? t : t.name)).toContain("outreach_create_company");
+        expect(result.skills).toEqual(["manifest-outreach"]);
+      }
+      for (const name of ["bb-yura", "bb-ekaterina-extra", "BB-EKATERINA"]) {
+        const result = await h.behavior.resolveAgentConfiguration(context("proj_any", "host-other", name));
+        expect(result.tools).toEqual([]);
+        expect(result.skills).toEqual([]);
+      }
+    } finally { await h.lifecycle.dispose(); }
+  });
+
+  it("combines lists with OR and uses changed settings on the next resolution without changing previous results", async () => {
+    const h = await connected();
+    try {
+      const yura = context("proj_ktqapqg7uu", "host-yura", "bb-yura");
+      const before = await h.behavior.resolveAgentConfiguration(yura);
+      expect(before.tools.map(t => typeof t === "string" ? t : t.name)).toContain("outreach_create_company");
+      const requests = seen.length;
+      await h.behavior.setSettings({ agentAllowedProjects: "proj_zwty7yudfw", agentAllowedHosts: "bb-evgeny" });
+      expect((await h.behavior.resolveAgentConfiguration(yura)).tools).toEqual([]);
+      expect((await h.behavior.resolveAgentConfiguration(context("proj_zwty7yudfw"))).skills).toEqual(["manifest-outreach"]);
+      expect((await h.behavior.resolveAgentConfiguration(context("personal", "host-evgeny", "bb-evgeny", true))).skills).toEqual(["manifest-outreach"]);
+      expect(seen.length).toBe(requests); // configure performs no HTTP or SDK lookups.
+      expect(before.tools.map(t => typeof t === "string" ? t : t.name)).toContain("outreach_create_company");
+      await h.behavior.setSettings({ agentAllowedProjects: "", agentAllowedHosts: "" });
+      expect((await h.behavior.resolveAgentConfiguration(yura)).tools).toEqual(before.tools);
+    } finally { await h.lifecycle.dispose(); }
+  });
+});
+
 describe("dashboard topics (W-15)", () => {
   const metaStore: Record<string, Record<string, unknown>> = {};
   const loadDash = async () => {

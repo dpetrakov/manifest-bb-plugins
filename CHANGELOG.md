@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.2 - 2026-11-30
+
+- Add `agentAllowedProjects` and `agentAllowedHosts` settings to select agent tools, skills and instructions by trusted BB project and host context. Either match grants exposure; two empty lists preserve global exposure.
+- Keep panels, RPCs, background mail polling and Manifest permissions unchanged. Selection applies when a new provider session is constructed.
+
 ## 0.18.3 - 2026-11-09
 
 - Save complete mail attachments on the requesting agent host instead of truncating base64 in tool output. Validate payload and saved size and SHA-256.

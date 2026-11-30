@@ -422,3 +422,14 @@ Manifest service. Copying, modifying, redistributing or using the code with othe
 systems is not permitted. See [LICENSE](LICENSE).
 
 Third-party packages keep their own licenses.
+
+## Agent tool exposure (0.19.2)
+
+`agentAllowedProjects` lists exact BB project IDs; `agentAllowedHosts` lists exact
+BB host IDs or names. Entries are separated by commas, semicolons or newlines.
+A project OR host match enables all authorized Manifest tools and its skill;
+with both lists empty the plugin keeps its previous global exposure. Outside
+the allowlists it contributes no tools, skills or instructions. Only trusted
+configure context is used, never thread text or plugin metadata. Panels, mail
+and background services are unaffected. Settings apply to newly constructed
+provider sessions, without changing an already running session.
