@@ -868,7 +868,7 @@ export default async function plugin(bb: BbPluginApi) {
     if (!rel || rel.startsWith("/") || rel.startsWith("~") || rel.split("/").some((p) => p === ".." || p === "")) {
       return fail(`файл должен лежать в хранилище этого треда (${root}): вложения чата или файлы, которые ты туда положил. Путь «${String(args.path ?? "")}» вне его.`);
     }
-    const file = (await bb.sdk.files.read({ hostId: loc.hostId, rootPath: root, path: rel, signal })) as {
+    const file = (await bb.sdk.files.read({ hostId: loc.hostId, rootPath: root, path: `${root}/${rel}`, signal })) as {
       content: string;
       contentEncoding: "base64" | "utf8";
       mimeType?: string;

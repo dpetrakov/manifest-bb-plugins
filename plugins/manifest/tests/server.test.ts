@@ -634,7 +634,7 @@ describe("focus of a thread (W-18)", () => {
     await h.behavior.callRpc("focus_set", { threadId: "t9", focus: { kind: "company", id: "c1", title: "THK" } });
     const ok = await h.behavior.callAgentTool("mail_file_from_thread", { path: "/storage/t9/Attachments/terms.txt" }, { threadId: "t9" });
     expect(JSON.stringify(ok)).toContain("f0000000-0000-0000-0000-000000000001");
-    expect(reads).toEqual([{ hostId: "host-1", rootPath: "/storage/t9", path: "Attachments/terms.txt", signal: expect.anything() }]);
+    expect(reads).toEqual([{ hostId: "host-1", rootPath: "/storage/t9", path: "/storage/t9/Attachments/terms.txt", signal: expect.anything() }]);
     expect(seen.at(-1)).toMatchObject({ tool: "mail_file_upload", actor: "agent", args: { filename: "terms.txt", content_type: "text/plain", content_base64: Buffer.from("Payment terms").toString("base64") } });
     // Anything outside the thread's storage is refused before reading.
     for (const path of ["/Users/op/secret/key.pem", "../t8/Attachments/x.pdf", "Attachments/../../t8/x.pdf", "~/notes.txt", ""]) {
