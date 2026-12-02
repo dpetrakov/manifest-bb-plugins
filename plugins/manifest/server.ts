@@ -130,6 +130,17 @@ export type Draft = z.infer<typeof draftSchema>;
 const topicSchema = z.object({ threadId: z.string(), title: z.string(), createdAt: z.string() });
 export type Topic = z.infer<typeof topicSchema>;
 
+export const serviceMailRpcContract = defineRpcContract({
+  service_mail: {
+    input: z.object({ name: z.enum(["mail_service_copy_preview", "mail_service_copy_send"]), args: z.record(z.string(), z.unknown()) }),
+    output: z.object({ result: z.unknown() }),
+  },
+  download_mail_file: {
+    input: z.object({ threadId: z.string().min(1), message_id: z.string().uuid(), position: z.number().int().min(0).max(4) }),
+    output: z.object({ result: z.unknown() }),
+  },
+});
+
 export const rpcContract = defineRpcContract({
   status: { input: z.null(), output: statusSchema },
   login: {
@@ -496,6 +507,18 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   let mailCursor = "";
+  bb.rpc.register(serviceMailRpcContract, {
+    service_mail: async ({ name, args }) => {
+      // The server checks outreach.send, fingerprint, exact recipients and dedup.
+      // Preserve agent identity; this is not the panel-only generic RPC tool.
+      const { structured } = await call(name, args, "agent");
+      return { result: structured };
+    },
+    download_mail_file: async ({ threadId, message_id, position }) => {
+      const { structured } = await call("mail_file", { message_id, position }, "agent");
+      return { result: JSON.parse(await mailFileToThread(structured, threadId, false)) };
+    },
+  }, { experimental_discoverable: true, experimental_description: "Служебные копии Manifest и скачивание точных исходящих вложений; права проверяет Manifest, actor=agent." });
   bb.rpc.register(rpcContract, {
     compose_submitted: async ({ kind, id, title }) => {
       const now = Date.now();
@@ -873,7 +896,7 @@ export default async function plugin(bb: BbPluginApi) {
     const root = loc.storageRootPath.replace(/\/+$/, "");
     const relative = `Attachments/Manifest/${randomUUID()}/${file.filename}`;
     signal?.throwIfAborted();
-    const saved = await bb.sdk.files.write({ hostId: loc.hostId, rootPath: root, path: relative,
+    const saved = await bb.sdk.files.write({ hostId: loc.hostId, rootPath: root, path: `${root}/${relative}`,
       content: file.content_base64, contentEncoding: "base64", createParents: true, expectedSha256: null, mode: 0o600 });
     if (saved.outcome !== "written") throw new Error("Файл уже существует: повторите скачивание для сохранения новой копии.");
     if (saved.sizeBytes !== file.size || saved.sha256.toLowerCase() !== file.sha256) {

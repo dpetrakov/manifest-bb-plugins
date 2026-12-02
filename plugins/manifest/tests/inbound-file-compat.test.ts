@@ -56,6 +56,7 @@ it.each([80_000, 1024 * 1024, 20 * 1024 * 1024])("saves all %i bytes on the thre
     expect(output.content_base64).toBeUndefined();
     expect(h.writes).toHaveLength(1);
     expect(h.writes[0]).toMatchObject({ hostId: "remote-agent-host", rootPath: "/thread-storage/any-project-thread", contentEncoding: "base64", expectedSha256: null, createParents: true, mode: 0o600 });
+    expect(h.writes[0].path).toBe(output.path);
     expect(Buffer.compare(Buffer.from(String(h.writes[0].content), "base64"), bytes)).toBe(0);
   } finally { await h.close(); }
 });
@@ -87,5 +88,15 @@ it("also saves outgoing attachments without sending binary content to the model"
     const result = await h.harness.behavior.callAgentTool("mail_file", { message_id: "m1", position: 0 }, { threadId: "t1" });
     expect(JSON.parse(result as string)).toMatchObject({ filename: "RFQ.xlsx", size: 90_000 });
     expect(h.writes).toHaveLength(1);
+  } finally { await h.close(); }
+});
+
+it("downloads an outgoing attachment through the discoverable RPC with the same confined absolute path", async () => {
+  const h = await setup({ filename: "Scope.docx", content_type: "application/octet-stream", content_base64: Buffer.from("original bytes").toString("base64") }, "mail_file");
+  try {
+    const r = await h.harness.behavior.callRpc("download_mail_file", { threadId: "t1", message_id: "a7b7db27-1dc7-40db-9d34-5a0f66acfab0", position: 0 });
+    expect(r.result).toMatchObject({ filename: "Scope.docx", size: 14 });
+    expect(h.writes[0].path).toBe((r.result as {path:string}).path);
+    expect(h.writes[0].rootPath).toBe("/thread-storage/t1");
   } finally { await h.close(); }
 });
